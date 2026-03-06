@@ -1,0 +1,771 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>吴老师生日快乐</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            margin: 0;
+            padding: 0;
+            background-color: #000;
+            overflow: hidden;
+            font-family: Arial, sans-serif;
+            touch-action: none;
+            /* 防止触摸事件触发默认行为 */
+        }
+
+        canvas {
+            display: block;
+            width: 100%;
+            height: 100vh;
+        }
+
+        .message {
+            position: absolute;
+            color: white;
+            font-size: 16px;
+            text-shadow: 0 0 10px #ff00ff, 0 0 20px #ff00ff;
+            z-index: 100;
+            opacity: 0;
+            animation: fadeInOut 3s forwards;
+            pointer-events: none;
+            /* 防止消息干扰触摸事件 */
+            text-align: center;
+            min-width: 120px;
+        }
+
+        @keyframes fadeInOut {
+            0% {
+                opacity: 0;
+                transform: translateY(20px);
+            }
+
+            20% {
+                opacity: 1;
+                transform: translateY(0);
+            }
+
+            80% {
+                opacity: 1;
+                transform: translateY(0);
+            }
+
+            100% {
+                opacity: 0;
+                transform: translateY(-20px);
+            }
+        }
+
+        .instructions {
+            position: absolute;
+            bottom: 20px;
+            left: 0;
+            right: 0;
+            text-align: center;
+            color: rgba(255, 255, 255, 0.7);
+            font-size: 12px;
+            z-index: 101;
+            pointer-events: none;
+        }
+
+        .sound-control {
+            position: absolute;
+            top: 20px;
+            right: 20px;
+            z-index: 102;
+            color: white;
+            font-size: 14px;
+            cursor: pointer;
+            background: rgba(0, 0, 0, 0.5);
+            padding: 8px 12px;
+            border-radius: 20px;
+        }
+    </style>
+</head>
+
+<body>
+    <canvas id="fireworksCanvas"></canvas>
+    <div class="instructions">点击屏幕任意位置发射烟花</div>
+    <div class="sound-control" id="soundControl">🔊 声音开</div>
+
+    <script>
+        // 初始化画布
+        const canvas = document.getElementById('fireworksCanvas');
+        const ctx = canvas.getContext('2d');
+
+        // 设置画布大小为窗口大小
+        function resizeCanvas() {
+            canvas.width = window.innerWidth;
+            canvas.height = window.innerHeight;
+        }
+
+        // 初始设置
+        resizeCanvas();
+
+        // 音频上下文初始化
+        let audioContext;
+        let soundEnabled = true;
+
+        // 初始化音频上下文
+        function initAudio() {
+            if (!audioContext) {
+                try {
+                    audioContext = new (window.AudioContext || window.webkitAudioContext)();
+                } catch (e) {
+                    console.log('音频上下文初始化失败:', e);
+                    soundEnabled = false;
+                }
+            }
+        }
+
+        // 播放烟花爆炸声
+        function playExplosionSound() {
+            if (!soundEnabled || !audioContext) return;
+
+            try {
+                // 创建音频节点
+                const oscillator = audioContext.createOscillator();
+                const gainNode = audioContext.createGain();
+
+                // 连接节点
+                oscillator.connect(gainNode);
+                gainNode.connect(audioContext.destination);
+
+                // 设置音效参数
+                oscillator.type = 'sine'; // 正弦波
+                oscillator.frequency.setValueAtTime(200, audioContext.currentTime);
+                oscillator.frequency.exponentialRampToValueAtTime(50, audioContext.currentTime + 0.5);
+
+                // 设置音量变化
+                gainNode.gain.setValueAtTime(0.3, audioContext.currentTime);
+                gainNode.gain.exponentialRampToValueAtTime(0.01, audioContext.currentTime + 0.5);
+
+                // 播放音效
+                oscillator.start(audioContext.currentTime);
+                oscillator.stop(audioContext.currentTime + 0.5);
+            } catch (e) {
+                console.log('播放音效失败:', e);
+            }
+        }
+
+        // 播放升空音效
+        function playLaunchSound() {
+            if (!soundEnabled || !audioContext) return;
+
+            try {
+                const oscillator = audioContext.createOscillator();
+                const gainNode = audioContext.createGain();
+
+                oscillator.connect(gainNode);
+                gainNode.connect(audioContext.destination);
+
+                oscillator.type = 'triangle'; // 三角波
+                oscillator.frequency.setValueAtTime(150, audioContext.currentTime);
+                oscillator.frequency.exponentialRampToValueAtTime(300, audioContext.currentTime + 0.3);
+
+                gainNode.gain.setValueAtTime(0.1, audioContext.currentTime);
+                gainNode.gain.exponentialRampToValueAtTime(0.01, audioContext.currentTime + 0.3);
+
+                oscillator.start(audioContext.currentTime);
+                oscillator.stop(audioContext.currentTime + 0.3);
+            } catch (e) {
+                console.log('播放升空音效失败:', e);
+            }
+        }
+
+        // 烟花粒子数组
+        const particles = [];
+        // 消息显示元素
+        const messages = ["皇上", "姐姐", "吴老师", "宝宝", "狗奴才祝你生日快乐", "小狗愿你天天开心", "生日快乐", "好运连连", "如意", "顺心"];
+        let messageIndex = 0;
+
+        // 字符串转点阵函数
+        function getCharacterPoints(char, x, y, scale = 1) {
+            const points = [];
+            const charWidth = 15 * scale;
+            const charHeight = 20 * scale;
+            const spacing = 20 * scale;
+
+            // 定义每个字符的点阵（简化版）
+            switch (char) {
+                case '吴':
+                    // 这里是"吴"字的点阵坐标（简化版）
+                    for (let i = 0; i < 4; i++) {
+                        points.push({ x: x + 4 * scale, y: y + i * 4 * scale }); // 竖
+                    }
+                    for (let i = 0; i < 3; i++) {
+                        points.push({ x: x + i * 4 * scale, y: y + 4 * scale }); // 横
+                    }
+                    for (let i = 0; i < 3; i++) {
+                        points.push({ x: x + 8 * scale + i * 4 * scale, y: y + i * 4 * scale }); // 右上竖
+                    }
+                    for (let i = 0; i < 3; i++) {
+                        points.push({ x: x + 8 * scale, y: y + 8 * scale + i * 4 * scale }); // 中间竖
+                    }
+                    for (let i = 0; i < 3; i++) {
+                        points.push({ x: x + 4 * scale + i * 4 * scale, y: y + 12 * scale }); // 下横
+                    }
+                    break;
+                case '老':
+                    // 这里是"老"字的点阵坐标（简化版）
+                    for (let i = 0; i < 4; i++) {
+                        points.push({ x: x + 8 * scale, y: y + i * 4 * scale }); // 竖
+                    }
+                    for (let i = 0; i < 3; i++) {
+                        points.push({ x: x + i * 4 * scale, y: y }); // 上横
+                    }
+                    for (let i = 0; i < 3; i++) {
+                        points.push({ x: x + i * 4 * scale, y: y + 16 * scale }); // 下横
+                    }
+                    for (let i = 0; i < 2; i++) {
+                        points.push({ x: x + 4 * scale, y: y + 4 * scale + i * 4 * scale }); // 左竖
+                    }
+                    break;
+                case '师':
+                    // 这里是"师"字的点阵坐标（简化版）
+                    for (let i = 0; i < 4; i++) {
+                        points.push({ x: x + 8 * scale, y: y + i * 4 * scale }); // 竖
+                    }
+                    for (let i = 0; i < 3; i++) {
+                        points.push({ x: x + i * 4 * scale, y: y }); // 上横
+                    }
+                    for (let i = 0; i < 2; i++) {
+                        points.push({ x: x + 4 * scale, y: y + 4 * scale + i * 4 * scale }); // 左竖
+                    }
+                    for (let i = 0; i < 2; i++) {
+                        points.push({ x: x + 12 * scale, y: y + 4 * scale + i * 4 * scale }); // 右竖
+                    }
+                    break;
+                case '生':
+                    // 这里是"生"字的点阵坐标（简化版）
+                    for (let i = 0; i < 4; i++) {
+                        points.push({ x: x + 8 * scale, y: y + i * 4 * scale }); // 竖
+                    }
+                    for (let i = 0; i < 3; i++) {
+                        points.push({ x: x + i * 4 * scale, y: y }); // 上横
+                    }
+                    for (let i = 0; i < 3; i++) {
+                        points.push({ x: x + i * 4 * scale, y: y + 16 * scale }); // 下横
+                    }
+                    break;
+                case '日':
+                    // 这里是"日"字的点阵坐标（简化版）
+                    for (let i = 0; i < 3; i++) {
+                        points.push({ x: x, y: y + i * 4 * scale }); // 左竖
+                    }
+                    for (let i = 0; i < 3; i++) {
+                        points.push({ x: x + 12 * scale, y: y + i * 4 * scale }); // 右竖
+                    }
+                    for (let i = 0; i < 3; i++) {
+                        points.push({ x: x + i * 4 * scale, y: y }); // 上横
+                    }
+                    for (let i = 0; i < 3; i++) {
+                        points.push({ x: x + i * 4 * scale, y: y + 12 * scale }); // 下横
+                    }
+                    break;
+                case '快':
+                    // 这里是"快"字的点阵坐标（简化版）
+                    for (let i = 0; i < 4; i++) {
+                        points.push({ x: x + 8 * scale, y: y + i * 4 * scale }); // 竖心旁竖
+                    }
+                    for (let i = 0; i < 2; i++) {
+                        points.push({ x: x + 4 * scale, y: y + i * 4 * scale }); // 竖心旁左点
+                    }
+                    for (let i = 0; i < 2; i++) {
+                        points.push({ x: x + 12 * scale, y: y + i * 4 * scale }); // 竖心旁右点
+                    }
+                    for (let i = 0; i < 3; i++) {
+                        points.push({ x: x + 16 * scale + i * 4 * scale, y: y }); // 右边横
+                    }
+                    for (let i = 0; i < 3; i++) {
+                        points.push({ x: x + 16 * scale + i * 4 * scale, y: y + 16 * scale }); // 右边下横
+                    }
+                    break;
+                case '乐':
+                    // 这里是"乐"字的点阵坐标（简化版）
+                    for (let i = 0; i < 3; i++) {
+                        points.push({ x: x + 8 * scale, y: y + i * 4 * scale }); // 中间竖
+                    }
+                    for (let i = 0; i < 3; i++) {
+                        points.push({ x: x + i * 4 * scale, y: y }); // 上横
+                    }
+                    for (let i = 0; i < 3; i++) {
+                        points.push({ x: x + i * 4 * scale, y: y + 12 * scale }); // 下横
+                    }
+                    for (let i = 0; i < 2; i++) {
+                        points.push({ x: x + 4 * scale, y: y + 4 * scale + i * 4 * scale }); // 左竖
+                    }
+                    for (let i = 0; i < 2; i++) {
+                        points.push({ x: x + 12 * scale, y: y + 4 * scale + i * 4 * scale }); // 右竖
+                    }
+                    break;
+                default:
+                    // 默认情况，创建一个简单的点
+                    points.push({ x: x + 8 * scale, y: y + 8 * scale });
+            }
+
+            return points;
+        }
+
+        // 获取整句话的点阵
+        function getPhrasePoints(phrase, centerX, centerY, scale = 1) {
+            const points = [];
+            const charWidth = 20 * scale;
+            const totalWidth = phrase.length * charWidth;
+            let startX = centerX - totalWidth / 2;
+
+            for (let i = 0; i < phrase.length; i++) {
+                const charPoints = getCharacterPoints(phrase[i], startX + i * charWidth, centerY - 20 * scale / 2, scale);
+                points.push(...charPoints);
+            }
+
+            return points;
+        }
+
+        // 粒子类
+        class Particle {
+            constructor(x, y, color, type) {
+                this.x = x;
+                this.y = y;
+                this.color = color;
+                this.radius = Math.random() * 1.5 + 0.5;
+                this.velocity = {
+                    x: (Math.random() - 0.5) * 4,
+                    y: (Math.random() - 0.5) * 4
+                };
+                this.alpha = 1;
+                this.type = type; // 'circle', 'text', 'heart', 'star', 'diamond', 'cross', 'cake', 'face'
+                this.life = 80; // 生命值
+            }
+
+            draw() {
+                ctx.save();
+                ctx.globalAlpha = this.alpha;
+
+                if (this.type === 'heart') {
+                    this.drawHeart();
+                } else if (this.type === 'star') {
+                    this.drawStar();
+                } else if (this.type === 'diamond') {
+                    this.drawDiamond();
+                } else if (this.type === 'cross') {
+                    this.drawCross();
+                } else if (this.type === 'cake') {
+                    this.drawCake();
+                } else {
+                    ctx.beginPath();
+                    ctx.arc(this.x, this.y, this.radius, 0, Math.PI * 2);
+                    ctx.fillStyle = this.color;
+                    ctx.fill();
+                }
+
+                ctx.restore();
+            }
+
+            drawHeart() {
+                ctx.beginPath();
+                const x = this.x;
+                const y = this.y;
+                const size = this.radius * 1.5;
+
+                ctx.moveTo(x, y);
+                ctx.bezierCurveTo(
+                    x, y - size / 3,
+                    x - size / 1.5, y - size / 1.5,
+                    x - size / 1.5, y
+                );
+                ctx.bezierCurveTo(
+                    x - size / 1.5, y + size / 1.5,
+                    x, y + size / 3,
+                    x, y
+                );
+                ctx.bezierCurveTo(
+                    x, y + size / 3,
+                    x + size / 1.5, y + size / 1.5,
+                    x + size / 1.5, y
+                );
+                ctx.bezierCurveTo(
+                    x + size / 1.5, y - size / 1.5,
+                    x, y - size / 3,
+                    x, y
+                );
+
+                ctx.fillStyle = this.color;
+                ctx.fill();
+            }
+
+            drawStar() {
+                ctx.beginPath();
+                const x = this.x;
+                const y = this.y;
+                const outerRadius = this.radius * 1.5;
+                const innerRadius = this.radius * 0.8;
+                const spikes = 5;
+                let rotation = Math.PI / 2 * 3;
+                const step = Math.PI / spikes;
+
+                ctx.moveTo(x, y - outerRadius);
+                for (let i = 0; i < spikes; i++) {
+                    ctx.lineTo(x, y - outerRadius);
+                    ctx.lineTo(x, y - innerRadius);
+                    ctx.lineTo(x, y - outerRadius);
+                    rotation += step;
+                }
+
+                ctx.closePath();
+                ctx.fillStyle = this.color;
+                ctx.fill();
+            }
+
+            drawDiamond() {
+                ctx.beginPath();
+                const x = this.x;
+                const y = this.y;
+                const size = this.radius * 1.5;
+
+                ctx.moveTo(x, y - size / 2);
+                ctx.lineTo(x + size / 2, y);
+                ctx.lineTo(x, y + size / 2);
+                ctx.lineTo(x - size / 2, y);
+                ctx.closePath();
+
+                ctx.fillStyle = this.color;
+                ctx.fill();
+            }
+
+            drawCross() {
+                ctx.beginPath();
+                const x = this.x;
+                const y = this.y;
+                const size = this.radius * 1.5;
+
+                // 垂直线
+                ctx.moveTo(x, y - size / 2);
+                ctx.lineTo(x, y + size / 2);
+
+                // 水平线
+                ctx.moveTo(x - size / 2, y);
+                ctx.lineTo(x + size / 2, y);
+
+                ctx.strokeStyle = this.color;
+                ctx.lineWidth = 1.5;
+                ctx.stroke();
+            }
+
+            drawCake() {
+                ctx.beginPath();
+                const x = this.x;
+                const y = this.y;
+                const width = this.radius * 3;
+                const height = this.radius * 2;
+
+                // 蛋糕底盘
+                ctx.rect(x - width / 2, y + height / 4, width, height / 4);
+
+                // 蛋糕中间层
+                ctx.rect(x - width / 2.5, y, width / 1.25, height / 4);
+
+                // 蛋糕顶层
+                ctx.rect(x - width / 3, y - height / 4, width / 1.5, height / 4);
+
+                // 蜡烛
+                ctx.rect(x - 0.5, y - height / 2, 1, height / 4);
+
+                ctx.fillStyle = this.color;
+                ctx.fill();
+            }
+
+            update() {
+                this.x += this.velocity.x;
+                this.y += this.velocity.y;
+                this.velocity.y += 0.03; // 重力效果
+                this.alpha -= 0.015;
+                this.life--;
+
+                if (this.alpha <= 0 || this.life <= 0) {
+                    return false; // 返回false表示粒子死亡
+                }
+
+                this.draw();
+                return true;
+            }
+        }
+
+        // 创建烟花爆炸效果
+        function createExplosion(x, y, type) {
+            const colors = ['#ff0000', '#00ff00', '#0000ff', '#ffff00', '#ff00ff', '#00ffff', '#ff7700', '#ffcc00', '#cc00ff'];
+
+            if (type === 'text') {
+                // 创建"吴老师生日快乐"文字效果
+                const phrase = "吴老师生日快乐";
+                const points = getPhrasePoints(phrase, x, y, 0.7);
+
+                for (const point of points) {
+                    const color = colors[Math.floor(Math.random() * colors.length)];
+                    const particle = new Particle(point.x, point.y, color, 'text');
+
+                    // 让粒子从爆炸中心飞向目标位置
+                    const dx = point.x - x;
+                    const dy = point.y - y;
+                    const distance = Math.sqrt(dx * dx + dy * dy);
+                    const speed = 0.4;
+
+                    particle.velocity = {
+                        x: (dx / distance) * speed + (Math.random() - 0.5) * 0.4,
+                        y: (dy / distance) * speed + (Math.random() - 0.5) * 0.4
+                    };
+
+                    particles.push(particle);
+                }
+
+                // 同时显示消息
+                showMessage("吴老师生日快乐", x, y - 80);
+            } else if (type === 'cake') {
+                // 特殊处理蛋糕形状，创建蛋糕结构
+                createCakeShape(x, y);
+            } else {
+                // 普通爆炸效果，包含多种形状
+                const particleCount = 80;
+                const shapes = ['circle', 'heart', 'star', 'diamond', 'cross'];
+
+                for (let i = 0; i < particleCount; i++) {
+                    const angle = Math.random() * Math.PI * 2;
+                    const speed = Math.random() * 2.5 + 1.5;
+                    const vx = Math.cos(angle) * speed;
+                    const vy = Math.sin(angle) * speed;
+
+                    // 随机选择形状
+                    const shapeType = shapes[Math.floor(Math.random() * shapes.length)];
+                    const particle = new Particle(x, y, colors[Math.floor(Math.random() * colors.length)], shapeType);
+                    particle.velocity = { x: vx, y: vy };
+                    particles.push(particle);
+                }
+            }
+
+            // 播放爆炸音效
+            playExplosionSound();
+        }
+
+        // 创建蛋糕形状
+        function createCakeShape(x, y) {
+            const colors = ['#ff69b4', '#ffd700', '#ffa500', '#ff6347', '#98fb98'];
+
+            // 蛋糕底盘
+            for (let i = 0; i < 15; i++) {
+                const offsetX = (i - 7) * 3;
+                const particle = new Particle(x + offsetX, y + 20, colors[0], 'cake');
+                particle.velocity = { x: (Math.random() - 0.5) * 0.3, y: Math.random() * 0.1 };
+                particles.push(particle);
+            }
+
+            // 蛋糕中间层
+            for (let i = 0; i < 12; i++) {
+                const offsetX = (i - 6) * 2.5;
+                const particle = new Particle(x + offsetX, y + 12, colors[1], 'cake');
+                particle.velocity = { x: (Math.random() - 0.5) * 0.3, y: Math.random() * 0.1 };
+                particles.push(particle);
+            }
+
+            // 蛋糕顶层
+            for (let i = 0; i < 10; i++) {
+                const offsetX = (i - 5) * 2;
+                const particle = new Particle(x + offsetX, y + 5, colors[2], 'cake');
+                particle.velocity = { x: (Math.random() - 0.5) * 0.3, y: Math.random() * 0.1 };
+                particles.push(particle);
+            }
+
+            // 蜡烛
+            const candleParticle = new Particle(x, y - 10, '#ffffff', 'cross'); // 用十字形表示蜡烛火焰
+            candleParticle.radius = 1.5;
+            candleParticle.velocity = { x: 0, y: 0 };
+            particles.push(candleParticle);
+
+            // 蜡烛主体
+            const candleBody = new Particle(x, y - 5, '#ff0000', 'diamond');
+            candleBody.radius = 1;
+            candleBody.velocity = { x: 0, y: 0 };
+            particles.push(candleBody);
+        }
+
+        // 显示消息
+        function showMessage(text, x, y) {
+            const messageEl = document.createElement('div');
+            messageEl.className = 'message';
+            messageEl.textContent = text;
+            messageEl.style.left = `${x}px`;
+            messageEl.style.top = `${y}px`;
+            document.body.appendChild(messageEl);
+
+            // 移除元素
+            setTimeout(() => {
+                messageEl.remove();
+            }, 3000);
+        }
+
+        // 烟火弹类
+        class Firework {
+            constructor(startX, startY, targetY) {
+                this.x = startX;
+                this.y = startY;
+                this.startY = startY;
+                this.targetY = targetY;
+                this.velocity = { x: 0, y: -2.5 };
+                this.color = `hsl(${Math.random() * 360}, 100%, 50%)`;
+                this.radius = 2;
+                this.exploded = false;
+            }
+
+            update() {
+                if (!this.exploded) {
+                    this.y += this.velocity.y;
+
+                    // 绘制上升的烟花
+                    ctx.beginPath();
+                    ctx.arc(this.x, this.y, this.radius, 0, Math.PI * 2);
+                    ctx.fillStyle = this.color;
+                    ctx.fill();
+
+                    // 检查是否到达目标位置
+                    if (this.y <= this.targetY) {
+                        this.exploded = true;
+
+                        // 爆炸类型：普通爆炸、文字爆炸、蛋糕形状、心形、星形、菱形、十字形
+                        const types = ['circle', 'text', 'cake', 'heart', 'star', 'diamond', 'cross'];
+                        const randomType = types[Math.floor(Math.random() * types.length)];
+
+                        createExplosion(this.x, this.y, randomType);
+
+                        // 显示随机祝福语
+                        showMessage(messages[messageIndex], this.x, this.y - 40);
+                        messageIndex = (messageIndex + 1) % messages.length;
+
+                        return false; // 表示这个烟火弹已经完成任务
+                    }
+                }
+
+                return !this.exploded;
+            }
+
+            draw() {
+                // 如果还未爆炸，则绘制
+                if (!this.exploded) {
+                    ctx.beginPath();
+                    ctx.arc(this.x, this.y, this.radius, 0, Math.PI * 2);
+                    ctx.fillStyle = this.color;
+                    ctx.fill();
+                }
+            }
+        }
+
+        // 动画循环
+        function animate() {
+            // 清空画布
+            ctx.fillStyle = 'rgba(0, 0, 0, 0.15)';
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+            // 更新和绘制所有粒子
+            for (let i = particles.length - 1; i >= 0; i--) {
+                if (particles[i] instanceof Firework) {
+                    if (!particles[i].update()) {
+                        particles.splice(i, 1);
+                    } else {
+                        particles[i].draw();
+                    }
+                } else {
+                    if (!particles[i].update()) {
+                        particles.splice(i, 1);
+                    }
+                }
+            }
+
+            requestAnimationFrame(animate);
+        }
+
+        // 发射烟花
+        function launchFirework(x, y) {
+            if (typeof x !== 'undefined' && typeof y !== 'undefined') {
+                // 从底部发射到指定位置
+                const targetY = y || Math.random() * canvas.height / 2;
+                const startX = x || Math.random() * canvas.width;
+                const startY = canvas.height;
+
+                const firework = new Firework(startX, startY, targetY);
+                particles.push(firework);
+
+                // 播放升空音效
+                playLaunchSound();
+            } else {
+                // 随机位置发射
+                const startX = Math.random() * canvas.width;
+                const startY = canvas.height;
+                const targetY = Math.random() * canvas.height / 2;
+
+                const firework = new Firework(startX, startY, targetY);
+                particles.push(firework);
+
+                // 播放升空音效
+                playLaunchSound();
+            }
+        }
+
+        // 监听窗口大小变化
+        window.addEventListener('resize', resizeCanvas);
+
+        // 触摸事件处理
+        canvas.addEventListener('touchstart', function (e) {
+            e.preventDefault();
+            if (!audioContext) {
+                initAudio(); // 第一次交互时初始化音频
+            }
+            const touch = e.touches[0];
+            const rect = canvas.getBoundingClientRect();
+            const x = touch.clientX - rect.left;
+            const y = touch.clientY - rect.top;
+            launchFirework(x, y);
+        });
+
+        // 点击事件处理
+        canvas.addEventListener('click', function (e) {
+            if (!audioContext) {
+                initAudio(); // 第一次交互时初始化音频
+            }
+            const rect = canvas.getBoundingClientRect();
+            const x = e.clientX - rect.left;
+            const y = e.clientY - rect.top;
+            launchFirework(x, y);
+        });
+
+        // 声音控制
+        document.getElementById('soundControl').addEventListener('click', function () {
+            soundEnabled = !soundEnabled;
+            this.textContent = soundEnabled ? '🔊 声音开' : '🔇 声音关';
+        });
+
+        // 开始动画
+        animate();
+
+        // 开场先发射一个烟花，然后开始多个
+        setTimeout(() => {
+            launchFirework(); // 开场第一个烟花
+
+            // 1秒后开始定时发射多个烟花
+            setTimeout(() => {
+                setInterval(() => {
+                    if (particles.length < 50) { // 控制最大烟花数量
+                        launchFirework();
+                    }
+                }, 1000);
+            }, 2000);
+        }, 1000);
+    </script>
+</body>
+
+</html>
